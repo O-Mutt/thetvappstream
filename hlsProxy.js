@@ -187,6 +187,37 @@ async function collect(stream, first, maxBytes = Infinity) {
   return Buffer.concat(chunks);
 }
 
+// What a CDN answers when it rejects the embed's Referer/Origin. Rate limits
+// and outages won't clear on a second request, so they aren't retried.
+const REFERER_REFUSALS = new Set([403, 404]);
+
+const EMBED_HEADERS = new Set(['referer', 'origin']);
+// follow-redirects drops credentials on a cross-host hop. The bare retry goes
+// to that host directly, so it has to drop them too, or an M3U source's
+// "|Cookie=..." would reach a host the user never configured.
+const CREDENTIAL_HEADERS = new Set(['cookie', 'authorization', 'proxy-authorization']);
+
+function hasEmbedHeaders(headers) {
+  return Object.keys(headers).some(k => EMBED_HEADERS.has(k.toLowerCase()));
+}
+
+function bareHeaders(headers) {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([k]) => {
+      const key = k.toLowerCase();
+      return !EMBED_HEADERS.has(key) && !CREDENTIAL_HEADERS.has(key);
+    }),
+  );
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
 const SF_MARK = '#sf=';
 
 // "<primary>#sf=<url-encoded fallback>" -> { primary, fallback }, else null.
@@ -330,9 +361,9 @@ function createHlsHandlers({ lookupHeaders, baseUrlFor, http = axios, minHeight 
       // Byte ranges only line up with what we relay if the body isn't re-encoded.
       reqHeaders['Accept-Encoding'] = 'identity';
     }
-    const get = url =>
+    const get = (url, headers = reqHeaders) =>
       http.get(url, {
-        headers: reqHeaders,
+        headers,
         responseType: 'stream',
         timeout: 20000,
         maxRedirects: 5,
@@ -343,20 +374,49 @@ function createHlsHandlers({ lookupHeaders, baseUrlFor, http = axios, minHeight 
     // fallback>": a third-party copy first, its own CDN if that fails. HTTP
     // drops the fragment, so the fallback has to be taken here.
     const sf = splitFallback(target);
+    const discard = r => {
+      if (r?.data && typeof r.data.destroy === 'function') r.data.destroy();
+    };
     let upstream;
+    let requested = target;
     if (sf) {
+      requested = sf.primary;
       upstream = await get(sf.primary).catch(() => null);
       if (!upstream || !ok(upstream)) {
-        if (upstream?.data && typeof upstream.data.destroy === 'function') upstream.data.destroy();
+        discard(upstream);
+        requested = sf.fallback;
         upstream = await get(sf.fallback);
       }
     } else {
       upstream = await get(target);
     }
+    // Redirects keep our Referer/Origin, and some CDNs refuse a foreign one:
+    // thetvapp's segments hop through red.fsms1.space to NFL's CDN, which
+    // answers 404 to the embed's Referer and 200 to a bare request.
+    let bareRetry = '';
+    const redirectedTo = upstream.request?.res?.responseUrl;
+    if (
+      REFERER_REFUSALS.has(upstream.status) &&
+      redirectedTo &&
+      hostOf(redirectedTo) !== hostOf(requested) &&
+      hasEmbedHeaders(reqHeaders)
+    ) {
+      const retry = await get(redirectedTo, bareHeaders(reqHeaders)).catch(e => e);
+      if (retry instanceof Error) {
+        bareRetry = retry.code || retry.message;
+      } else if (ok(retry)) {
+        discard(upstream);
+        upstream = retry;
+      } else {
+        bareRetry = String(retry.status);
+        discard(retry);
+      }
+    }
     const body = upstream.data;
     if (!ok(upstream)) {
       if (body && typeof body.destroy === 'function') body.destroy();
-      res.status(502).send(`upstream segment ${upstream.status}`);
+      const note = bareRetry ? ` (bare retry ${bareRetry})` : '';
+      res.status(502).send(`upstream segment ${upstream.status}${note}`);
       return;
     }
     // Stop pulling from the CDN as soon as the player hangs up; otherwise every
