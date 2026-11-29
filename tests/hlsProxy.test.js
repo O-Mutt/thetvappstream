@@ -391,6 +391,106 @@ test('segment uses the "#sf=" primary when it answers', async () => {
   assert.deepStrictEqual(calls, [SF_PRIMARY]);
 });
 
+const REDIRECT = 'https://red.fsms1.space/redirect/v.txt?path=x';
+const REDIRECT_CDN = 'https://live.nfl.example/seg.ts?token=t';
+const EMBED_HEADERS = { Referer: 'https://embed/', Origin: 'https://embed', 'User-Agent': 'ua' };
+
+// Every fetch of REDIRECT lands on `landsOn`. `respond(headers)` gives the
+// status (or an Error to throw) for a request carrying those headers; the
+// default refuses a Referer/Origin with 404, as NFL's CDN does.
+function redirectingSegmentHandler({
+  landsOn = REDIRECT_CDN,
+  headers = EMBED_HEADERS,
+  respond = h => ('Referer' in h || 'Origin' in h ? 404 : 200),
+} = {}) {
+  const calls = [];
+  const hls = createHlsHandlers({
+    lookupHeaders: () => headers,
+    baseUrlFor: () => BASE,
+    http: {
+      get: async (url, opts) => {
+        calls.push({ url, headers: opts.headers });
+        const status = respond(opts.headers, calls.length);
+        if (status instanceof Error) throw status;
+        return {
+          status,
+          headers: { 'content-type': 'video/mp2t' },
+          data: Readable.from([Buffer.from(status === 200 ? 'segment' : 'not found')]),
+          request: { res: { responseUrl: landsOn } },
+        };
+      },
+    },
+  });
+  return { hls, calls };
+}
+
+test('segment retries a cross-host redirect target without Referer/Origin', async () => {
+  const { hls, calls } = redirectingSegmentHandler();
+  const out = await fetchSegment(hls, REDIRECT);
+  assert.strictEqual(out.status, 200);
+  assert.strictEqual(out.body, 'segment');
+  assert.deepStrictEqual(
+    calls.map(c => c.url),
+    [REDIRECT, REDIRECT_CDN],
+  );
+  assert.deepStrictEqual(calls[1].headers, { 'User-Agent': 'ua' });
+});
+
+test('segment drops credentials from the bare retry to the redirect host', async () => {
+  const { hls, calls } = redirectingSegmentHandler({
+    headers: {
+      ...EMBED_HEADERS,
+      cookie: 'session=abc',
+      Authorization: 'Bearer t',
+      'Proxy-Authorization': 'Basic x',
+    },
+  });
+  await fetchSegment(hls, REDIRECT);
+  assert.deepStrictEqual(calls[1].headers, { 'User-Agent': 'ua' });
+});
+
+test('segment keeps the 502 when a refused redirect stayed on the same host', async () => {
+  const { hls, calls } = redirectingSegmentHandler({ landsOn: 'https://red.fsms1.space/o.ts' });
+  const out = await fetchSegment(hls, REDIRECT);
+  assert.strictEqual(out.status, 502);
+  assert.strictEqual(calls.length, 1);
+});
+
+test('segment does not retry when the stream sends no Referer/Origin', async () => {
+  const { hls, calls } = redirectingSegmentHandler({
+    headers: { 'User-Agent': 'ua' },
+    respond: () => 404,
+  });
+  const out = await fetchSegment(hls, REDIRECT);
+  assert.strictEqual(out.status, 502);
+  assert.strictEqual(calls.length, 1);
+});
+
+test('segment does not retry a redirect that failed for a reason other than referer', async () => {
+  for (const status of [429, 500, 503]) {
+    const { hls, calls } = redirectingSegmentHandler({ respond: () => status });
+    const out = await fetchSegment(hls, REDIRECT);
+    assert.strictEqual(out.status, 502);
+    assert.strictEqual(out.body, `upstream segment ${status}`);
+    assert.strictEqual(calls.length, 1, `retried a ${status}`);
+  }
+});
+
+test('segment reports both statuses when the bare retry is refused too', async () => {
+  const { hls } = redirectingSegmentHandler({ respond: (h, n) => (n === 1 ? 404 : 403) });
+  const out = await fetchSegment(hls, REDIRECT);
+  assert.strictEqual(out.status, 502);
+  assert.strictEqual(out.body, 'upstream segment 404 (bare retry 403)');
+});
+
+test('segment reports the original status when the bare retry errors', async () => {
+  const timeout = Object.assign(new Error('timeout of 20000ms exceeded'), { code: 'ECONNABORTED' });
+  const { hls } = redirectingSegmentHandler({ respond: (h, n) => (n === 1 ? 404 : timeout) });
+  const out = await fetchSegment(hls, REDIRECT);
+  assert.strictEqual(out.status, 502);
+  assert.strictEqual(out.body, 'upstream segment 404 (bare retry ECONNABORTED)');
+});
+
 test('proxied urls end in a file name ffmpeg accepts', () => {
   const name = u => new URL(proxyUri(u, MANIFEST_URL, BASE, SID)).pathname.split('/').pop();
   assert.strictEqual(name('https://c/x/seg-1.ts'), 'seg.ts');
