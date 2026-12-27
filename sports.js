@@ -22,6 +22,12 @@ const SPORTS = [
 // Checked in order, so the narrower sports come first: "Premier League
 // Darts" is darts and "Indian Premier League" is cricket, not soccer.
 const SPORT_TERMS = [
+  // "Racing" alone means motorsport below, so what it doesn't mean goes first.
+  [
+    'other',
+    ['horse racing', 'harness racing', 'greyhound racing', 'racing tv', 'sky sports racing'],
+  ],
+  ['soccer', ['racing club', 'racing santander', 'racing louisville']],
   ['darts', ['darts', 'pdc']],
   ['cricket', ['cricket', 'ipl', 'indian premier league', 'big bash', 'test match', 'odi', 't20']],
   ['rugby', ['rugby', 'nrl', 'super rugby', 'six nations', 'premiership rugby']],
@@ -33,6 +39,7 @@ const SPORT_TERMS = [
       'motorsport',
       'motorsports',
       'racing',
+      'floracing',
       'f1',
       'formula 1',
       'formula one',

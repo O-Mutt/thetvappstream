@@ -321,3 +321,22 @@ test('ensureReady keeps the configured list when the directory is down', async (
   await p.ensureReady();
   assert.deepStrictEqual(p.mirrors.urls, [MIRROR]);
 });
+
+test('a football game with no league is filed as NFL', () => {
+  const nowSec = 1798300000;
+  const { events } = parseStreams(
+    {
+      streams: [
+        {
+          stream_key: 'a-vs-b',
+          id: 'a-vs-b',
+          category: 'football',
+          name: 'A vs B',
+          match_timestamp: nowSec + 3600,
+        },
+      ],
+    },
+    { nowSec },
+  );
+  assert.strictEqual(events[0].league, 'NFL');
+});

@@ -50,3 +50,9 @@ test('accents and emoji do not change the key; empty names give an empty key', (
   assert.strictEqual(networkKey('HD'), '');
   assert.strictEqual(networkKey(''), '');
 });
+
+test('FloRacing spellings share one key', () => {
+  for (const n of ['FloRacing', 'Flo Racing', 'FloRacing 24/7', 'Flo Racing 24/7 HD']) {
+    assert.strictEqual(networkKey(n), 'floracing');
+  }
+});

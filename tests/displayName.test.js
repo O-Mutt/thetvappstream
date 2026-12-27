@@ -143,3 +143,22 @@ test('stripLeaguePrefix leaves a matchup that merely mentions the league word', 
   const name = 'Racing Club vs Boca Juniors @ Aug 13 5:40 PM CDT';
   assert.strictEqual(stripLeaguePrefix(name, 'Horse Racing'), name);
 });
+
+test('spelled-out leagues land in the group recording rules look for', () => {
+  const cases = {
+    'Am. Football': 'NFL',
+    '🏈 American Football': 'NFL',
+    'NFL Week 16': 'NFL',
+    'College Football': 'NCAAF',
+    'NCAA Basketball': 'NCAAB',
+    "Men's College Basketball": 'NCAAB',
+    'Ice Hockey': 'NHL',
+    racing: 'Motorsport',
+    // Different competitions stay apart.
+    "NCAA Women's Basketball": "NCAA Women's Basketball",
+    'Horse Racing': 'Horse Racing',
+  };
+  for (const [raw, want] of Object.entries(cases)) {
+    assert.strictEqual(normalizeLeagueLabel(raw), want, raw);
+  }
+});

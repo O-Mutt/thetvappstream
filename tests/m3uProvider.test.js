@@ -270,3 +270,34 @@ test("aggregator merges an M3U source's duplicate feeds and keeps its logos, gro
   assert.match(xml, /<programme channel="live:news-one"/);
   assert.match(xml, /<desc>Headlines\.<\/desc>/);
 });
+
+test('racing channels are tagged Racing in the playlist and the guide, others are left alone', async () => {
+  const m3u = `#EXTM3U
+#EXTINF:-1 tvg-id="flo" group-title="Sports",FloRacing 24/7
+https://cdn.example/flo.m3u8
+#EXTINF:-1 tvg-id="horse" group-title="Sports",Horse Racing Now
+https://cdn.example/horse.m3u8
+`;
+  const prog = (id, extra = '') =>
+    `<programme channel="${id}" start="20261011190000 +0000" stop="20261011200000 +0000"><title>Show</title>${extra}</programme>`;
+  const xml =
+    `<tv><channel id="flo"/><channel id="horse"/>${prog('flo', '<category>Sports</category><category>Auto</category>')}${prog('horse')}</tv>`.replace(
+      /<channel id="(\w+)"\/>/g,
+      '<channel id="$1"><display-name>$1</display-name></channel>',
+    );
+  const fetch = async url => Buffer.from(url.endsWith('.xml') ? xml : m3u);
+  const now = () => Date.UTC(2026, 9, 11, 19, 30);
+  const src = { name: 'fast', m3u: 'https://x.example/a.m3u', epg: 'https://x.example/a.xml' };
+
+  const p = new M3uProvider(src, { fetch, now });
+  assert.deepStrictEqual(
+    (await p.listLinearChannels()).map(c => c.group),
+    ['Racing', 'Sports'],
+  );
+  const { programmesByChid } = await p.getEpgData();
+  assert.deepStrictEqual(programmesByChid.flo[0].categories, ['Sports', 'Racing', 'Auto']);
+  assert.deepStrictEqual(programmesByChid.horse[0].categories, []);
+
+  const forced = new M3uProvider({ ...src, group: 'Mine' }, { fetch, now });
+  assert.strictEqual((await forced.listLinearChannels())[0].group, 'Mine');
+});

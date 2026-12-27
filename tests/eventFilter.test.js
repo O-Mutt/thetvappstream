@@ -200,3 +200,10 @@ test('without a filter nothing is dropped', async () => {
     linear: { filter: null, count: 0, dropped: [] },
   });
 });
+
+test('racing means motorsport, except horse racing and clubs named Racing', () => {
+  assert.strictEqual(inferSport({ category: 'racing' }), 'motorsport');
+  assert.strictEqual(inferSport({ name: 'FloRacing 24/7' }), 'motorsport');
+  assert.strictEqual(inferSport({ category: 'Horse Racing' }), 'other');
+  assert.strictEqual(inferSport({ name: 'Racing Club vs Boca Juniors' }), 'soccer');
+});
