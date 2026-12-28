@@ -207,3 +207,69 @@ test('racing means motorsport, except horse racing and clubs named Racing', () =
   assert.strictEqual(inferSport({ category: 'Horse Racing' }), 'other');
   assert.strictEqual(inferSport({ name: 'Racing Club vs Boca Juniors' }), 'soccer');
 });
+
+test('EVENT_FILTER reads the league the source gave; the group keeps the canonical league', async () => {
+  const events = [
+    // Sport-only labels: any competition of the sport.
+    { league: 'Am. Football', category: 'Am. Football', name: 'Ohio State vs Michigan' },
+    { league: 'Ice Hockey', category: 'Ice Hockey', name: 'Frost vs Fleet' },
+    // Labels that name the competition.
+    { league: 'NFL', category: 'Am. Football', name: 'Bears vs Packers' },
+    { league: 'NHL', category: 'Ice Hockey', name: 'Wild vs Penguins' },
+    { league: 'College Football', name: 'Alabama vs Georgia' },
+    { league: 'racing', category: 'racing', name: 'Daytona 500' },
+    { league: 'Horse Racing', category: 'Horse Racing', name: 'Kempton 14:30' },
+  ].map((fields, i) => game(fields, String(i)));
+  const kept = async eventFilter => {
+    const agg = new Aggregator([new EventsOnly('dl', events)], { eventFilter });
+    const { eventEntries } = await agg.listM3uEntries();
+    return eventEntries.map(e => [e.name, e.group, e.tvgId]).sort();
+  };
+
+  assert.deepStrictEqual(await kept('NCAAF'), [
+    ['Alabama vs Georgia', 'NCAAF', 'evt-ncaaf-alabama-georgia-20261116'],
+    ['Ohio State vs Michigan', 'NFL', 'evt-nfl-michigan-ohio-state-20261116'],
+  ]);
+  assert.deepStrictEqual(await kept('PWHL'), [
+    ['Frost vs Fleet', 'NHL', 'evt-nhl-fleet-frost-20261116'],
+  ]);
+  assert.deepStrictEqual(await kept('NFL'), [
+    ['Bears vs Packers', 'NFL', 'evt-nfl-bears-packers-20261116'],
+    ['Ohio State vs Michigan', 'NFL', 'evt-nfl-michigan-ohio-state-20261116'],
+  ]);
+  assert.deepStrictEqual(await kept('motorsport'), [
+    ['Daytona 500', 'Motorsport', 'evt-motorsport-daytona-500-20261116'],
+  ]);
+
+  // /debug/dropped shows the labels the filter read.
+  const agg = new Aggregator([new EventsOnly('dl', events.slice(0, 1))], { eventFilter: 'NBA' });
+  await agg.listM3uEntries();
+  assert.deepStrictEqual(agg.listDropped().dropped, [
+    {
+      provider: 'dl',
+      sport: 'american-football',
+      league: 'Am. Football',
+      category: 'Am. Football',
+      name: 'Ohio State vs Michigan',
+    },
+  ]);
+});
+
+test('the same game under "Am. Football" and "NFL" is one NFL channel', async () => {
+  const agg = new Aggregator(
+    [
+      new EventsOnly('dl', [game({ league: 'Am. Football', name: 'Bears vs Packers' }, '1')]),
+      new EventsOnly('sf', [game({ league: 'NFL', name: 'Bears vs Packers' }, '2')]),
+    ],
+    { eventFilter: '' },
+  );
+  const { eventEntries } = await agg.listM3uEntries();
+  assert.deepStrictEqual(
+    eventEntries.map(e => [e.tvgId, e.group]),
+    [['evt-nfl-bears-packers-20261116', 'NFL']],
+  );
+  assert.deepStrictEqual(
+    agg.streamIndex.get('evt-nfl-bears-packers-20261116').map(s => s.providerName),
+    ['dl', 'sf'],
+  );
+});

@@ -2,7 +2,12 @@ const { buildXmltv } = require('./ChannelManager');
 const { getChannelLogos } = require('./utils');
 const { canonicalKey, canonicalEventId, stripTime, sameGame } = require('./canonicalName');
 const { pickEventLogo, pickMatchupLogos } = require('./eventLogos');
-const { normalizeLeagueLabel, normalizeEventName, stripLeaguePrefix } = require('./displayName');
+const {
+  normalizeLeagueLabel,
+  sourceLeagueLabel,
+  normalizeEventName,
+  stripLeaguePrefix,
+} = require('./displayName');
 const {
   PUBLIC_BASE_URL,
   STREAM_CACHE_MS,
@@ -73,6 +78,15 @@ function normalizeLinear(channels) {
     return channels.filter(c => c && c.name && c.ref != null && c.ref !== '');
   }
   return Object.entries(channels || {}).map(([name, ref]) => ({ name, ref }));
+}
+
+// The event as its source listed it, for EVENT_FILTER. The group and the id
+// file "Am. Football" and "Ice Hockey" under NFL and NHL for the DVR rules,
+// but the filter keeps a sport-only label for every competition of the sport.
+function asListed(ev) {
+  const league = sourceLeagueLabel(ev.sourceLeague ?? ev.league);
+  const name = stripLeaguePrefix(normalizeEventName(ev.name), league);
+  return { ...ev, league, name, sport: inferSport({ ...ev, league, name }) };
 }
 
 // Fans the M3U/EPG/stream surface out across N providers:
@@ -162,8 +176,15 @@ class Aggregator {
         const name = stripLeaguePrefix(normalizeEventName(ev.name), league);
         const sport = inferSport({ ...ev, league, name });
         const normalized = { ...ev, league, name, sport };
-        if (this.eventFilter && !this.eventFilter.keep(normalized)) {
-          dropped.push({ provider: p.name, sport, league, category: ev.category ?? null, name });
+        const listed = this.eventFilter && asListed(ev);
+        if (listed && !this.eventFilter.keep(listed)) {
+          dropped.push({
+            provider: p.name,
+            sport: listed.sport,
+            league: listed.league,
+            category: ev.category ?? null,
+            name: listed.name,
+          });
           continue;
         }
         const key = canonicalKey(normalized);

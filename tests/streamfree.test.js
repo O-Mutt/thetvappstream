@@ -340,3 +340,32 @@ test('a football game with no league is filed as NFL', () => {
   );
   assert.strictEqual(events[0].league, 'NFL');
 });
+
+test('EVENT_FILTER=NCAAF keeps a football game with no league; its group is still NFL', async () => {
+  const Aggregator = require('../Aggregator');
+  const nowSec = 1798300000;
+  const stream = (id, league) => ({
+    stream_key: id,
+    id,
+    category: 'football',
+    name: id,
+    match_timestamp: nowSec + 3600,
+    ...(league ? { league } : {}),
+  });
+  const { events } = parseStreams(
+    { streams: [stream('a-vs-b'), stream('c-vs-d', 'NFL')] },
+    { nowSec },
+  );
+  const provider = {
+    name: 'streamfree',
+    listEvents: async () => events,
+    listLinearChannels: async () => ({}),
+  };
+  const agg = new Aggregator([provider], { eventFilter: 'NCAAF' });
+  const { eventEntries } = await agg.listM3uEntries();
+  // The game StreamFree filed as NFL itself is dropped.
+  assert.deepStrictEqual(
+    eventEntries.map(e => [e.name.split(' @ ')[0], e.group]),
+    [['a-vs-b', 'NFL']],
+  );
+});

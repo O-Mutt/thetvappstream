@@ -53,13 +53,20 @@ const LEAGUE_ALIASES = {
 function normalizeLeagueLabel(raw) {
   const canon = canonicalLeague(raw);
   if (canon) return canon;
-  const stripped = stripEmoji(raw);
-  const key = stripped
+  const label = sourceLeagueLabel(raw);
+  const key = label
     .toLowerCase()
     .replace(/['’]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
-  return LEAGUE_ALIASES[key] || stripped || String(raw ?? '').trim();
+  return LEAGUE_ALIASES[key] || label;
+}
+
+// The league as the source wrote it, without its decoration and without
+// LEAGUE_ALIASES. EVENT_FILTER reads this one: "Am. Football" names only the
+// sport, so EVENT_FILTER=NCAAF keeps it, while its group says NFL.
+function sourceLeagueLabel(raw) {
+  return canonicalLeague(raw) || stripEmoji(raw) || String(raw ?? '').trim();
 }
 
 // Clean an event name for display. The "@ <time>" suffix is load-bearing —
@@ -142,4 +149,10 @@ function stripLeaguePrefix(name, league) {
   return str;
 }
 
-module.exports = { stripEmoji, normalizeLeagueLabel, normalizeEventName, stripLeaguePrefix };
+module.exports = {
+  stripEmoji,
+  normalizeLeagueLabel,
+  sourceLeagueLabel,
+  normalizeEventName,
+  stripLeaguePrefix,
+};
