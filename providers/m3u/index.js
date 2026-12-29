@@ -2,6 +2,7 @@ const zlib = require('zlib');
 const axios = require('axios');
 const Provider = require('../Provider');
 const { DEFAULT_UA: UA } = require('../../browser');
+const { sportFromLabel } = require('../../sports');
 const { parseM3u, assignRefs, parseXmltv, matchGuideIds } = require('./parse');
 
 const PLAYLIST_TTL_MS = 60 * 60 * 1000;
@@ -11,6 +12,12 @@ const GUIDE_TTL_MS = 3 * 60 * 60 * 1000;
 const GUIDE_PAST_SEC = 6 * 3600;
 const GUIDE_AHEAD_SEC = 3 * 24 * 3600;
 const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024;
+
+// FAST playlists file racing channels under anything from "Sports" to "Live TV",
+// and their guides often carry no category, so the channel name decides.
+const RACING_GROUP = 'Racing';
+const RACING_CATEGORIES = ['Sports', RACING_GROUP];
+const isRacing = e => sportFromLabel(e.name) === 'motorsport';
 
 // Generic M3U + XMLTV source. One instance per M3U_SOURCES entry; the source
 // name doubles as the provider name, so its channels are namespaced as
@@ -76,7 +83,7 @@ class M3uProvider extends Provider {
       name: e.name,
       ref: e.ref,
       logo: e.logo || '',
-      group: this.groupOverride || e.group || 'Live TV',
+      group: this.groupOverride || (isRacing(e) ? RACING_GROUP : e.group) || 'Live TV',
     }));
   }
 
@@ -123,7 +130,13 @@ class M3uProvider extends Provider {
       for (const e of this.entries) {
         const id = guide.guideIdByRef.get(e.ref);
         const progs = id && guide.programmes.get(id);
-        if (progs) programmesByChid[e.ref] = progs;
+        if (!progs) continue;
+        programmesByChid[e.ref] = isRacing(e)
+          ? progs.map(p => ({
+              ...p,
+              categories: [...new Set([...RACING_CATEGORIES, ...(p.categories || [])])],
+            }))
+          : progs;
       }
     }
     return { items, programmesByChid };

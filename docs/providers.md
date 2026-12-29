@@ -78,6 +78,9 @@ M3U_SOURCES='[{"name":"locals","m3u":"https://example.com/locals.m3u","epg":"htt
 - Its channels merge with other providers' copies of the same network.
 - `tvg-logo` and `group-title` come through from the playlist (`group` in the
   JSON form overrides the group). Rows with no group land in `Live TV`.
+- Motorsport channels, recognized by name (FloRacing, NASCAR Channel), get the
+  group `Racing` unless the source sets `group`, and their guide programmes get
+  the categories `Sports` and `Racing`. Horse racing channels are not included.
 - Guide programmes are matched by `tvg-id`, falling back to the XMLTV
   `display-name`. `.gz` guides are fine. Six hours back to three days ahead
   is kept.

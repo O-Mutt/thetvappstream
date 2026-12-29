@@ -121,7 +121,10 @@ function parseStreams(
     if (refs.length === 0) refs.push(keyRef(s.category, s.stream_key));
 
     events.push({
-      league: s.league || s.category,
+      // "football" is the NFL here (CATEGORY_SPORT); left bare it reads as soccer.
+      league: s.league || (s.category === 'football' ? 'NFL' : s.category),
+      // EVENT_FILTER reads the label StreamFree gave: "football" is any league.
+      sourceLeague: s.league || s.category,
       category: s.category,
       sport: CATEGORY_SPORT[s.category] || 'other',
       name: `${s.name} @ ${formatEventSuffix(startSec, displayTz)}`,

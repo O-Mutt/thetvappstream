@@ -24,6 +24,9 @@ const ALIASES = {
   'willow cricket': 'willow',
   'willow 2 cricket': 'willow 2',
   'sky sports plus plus': 'sky sports plus',
+  'flo racing': 'floracing',
+  'flo racing 24 7': 'floracing',
+  'floracing 24 7': 'floracing',
 };
 
 // Sky Sports is a UK brand: its UK channels appear both with and without the

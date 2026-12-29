@@ -25,6 +25,27 @@ function stripEmoji(s) {
     .trim();
 }
 
+// Labels that name a league without using its usual abbreviation. The league is
+// the Dispatcharr channel group, and recording rules look games up by group, so
+// a game filed under "Am. Football" or "College Football" is never recorded.
+// Whole labels only: "NCAA Women's Basketball" is not NCAAB.
+const LEAGUE_ALIASES = {
+  'am football': 'NFL',
+  'american football': 'NFL',
+  'national football league': 'NFL',
+  'college football': 'NCAAF',
+  'ncaa football': 'NCAAF',
+  cfb: 'NCAAF',
+  'college basketball': 'NCAAB',
+  'mens college basketball': 'NCAAB',
+  'ncaa basketball': 'NCAAB',
+  'ncaa mens basketball': 'NCAAB',
+  cbb: 'NCAAB',
+  'ice hockey': 'NHL',
+  racing: 'Motorsport',
+  motorsports: 'Motorsport',
+};
+
 // Resolve a decorated league/group label to the bare league name. Known leagues
 // go through canonicalLeague ("⚾ 🇺🇸 MLB" -> "MLB", "Tennis 🎾 ATP - Singles" ->
 // "Tennis") so they collapse onto one group; everything else just loses its
@@ -32,8 +53,20 @@ function stripEmoji(s) {
 function normalizeLeagueLabel(raw) {
   const canon = canonicalLeague(raw);
   if (canon) return canon;
-  const stripped = stripEmoji(raw);
-  return stripped || String(raw ?? '').trim();
+  const label = sourceLeagueLabel(raw);
+  const key = label
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  return LEAGUE_ALIASES[key] || label;
+}
+
+// The league as the source wrote it, without its decoration and without
+// LEAGUE_ALIASES. EVENT_FILTER reads this one: "Am. Football" names only the
+// sport, so EVENT_FILTER=NCAAF keeps it, while its group says NFL.
+function sourceLeagueLabel(raw) {
+  return canonicalLeague(raw) || stripEmoji(raw) || String(raw ?? '').trim();
 }
 
 // Clean an event name for display. The "@ <time>" suffix is load-bearing —
@@ -116,4 +149,10 @@ function stripLeaguePrefix(name, league) {
   return str;
 }
 
-module.exports = { stripEmoji, normalizeLeagueLabel, normalizeEventName, stripLeaguePrefix };
+module.exports = {
+  stripEmoji,
+  normalizeLeagueLabel,
+  sourceLeagueLabel,
+  normalizeEventName,
+  stripLeaguePrefix,
+};
